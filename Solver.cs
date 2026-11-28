@@ -7,7 +7,7 @@ namespace BJTgateLab
     {
         public int Iters;
         public double FinalNorm;
-        
+
         const double Is = 5.47e-12, Vt = 0.025, Gmin = 1e-8;
 
         readonly Netlist nl;
@@ -168,10 +168,12 @@ namespace BJTgateLab
                     double bR = 0.1 * d.Value;
                     double aR = Math.Max(0.5, bR / (bR + 1));
                     double vbe = Volt(v, d.B) - Volt(v, d.C), vbc = Volt(v, d.B) - Volt(v, d.A);
+
                     if (!prev.ContainsKey(i)) prev[i] = new double[] { vbe, vbc };
                     vbe = pnLim(vbe, prev[i][0], vcrit);
                     vbc = pnLim(vbc, prev[i][1], vcrit);
                     prev[i][0] = vbe; prev[i][1] = vbc;
+
                     double Ebe = Is * (Math.Exp(vbe / Vt) - 1);
                     double Ebc = Is * (Math.Exp(vbc / Vt) - 1);
                     double Ic = aF * Ebe - Ebc;
@@ -180,40 +182,43 @@ namespace BJTgateLab
                     double Gee = Math.Max((Ebe + Is) / Vt, Gmin);
                     double Gcc = Math.Max((Ebc + Is) / Vt, Gmin);
                     double Gce = -Gee * aF, Gec = -Gcc * aR;
+
                     g2(J, bb, e, Gee);
                     g2(J, c, bb, Gcc);
                     cross(J, bb, c, e, Gce);
                     cross(J, bb, e, c, Gec);
                     g2(J, c, e, gadd);
+                    
                     if (bb >= 0) rhs[bb] -= Ib - (Gcc + Gec) * vbc - (Gee + Gce) * vbe;
                     if (c >= 0) rhs[c] -= Ic + Gcc * vbc + Gce * vbe;
                     if (e >= 0) rhs[e] -= Ie + Gee * vbe + Gec * vbc;
                 }
             }
+            for (int i = 0; i < N - 1; i++) J[i, i] += Gmin;
         }
 
         public double[] Solve()
         {
             var x = new double[M];
-            for (int it = 0; it < 300; it++)
+            for (int it = 0; it < 500; it++)
             {
-                double gadd = it > 100 ? 1e-3 : 1e-6;
+                const double gadd = 1e-6;                 // всегда маленький; 1e-3 ломал физику
                 var J = new double[M, M];
                 var rhs = new double[M];
-                Stamp(x, gadd, J, rhs);                    // линеаризуем в текущей x
+                Stamp(x, gadd, J, rhs);
                 double norm = MaxAbs(Residual(x, gadd));
-                if (norm < 1e-7) break;                    // сошлось
-                double[] xn = Gauss(J, rhs);               // решили линейную систему
-                double alpha = 1;
-                while (alpha > 1e-3)                       // line search: пробуем шаг, не портя x
+                Iters = it; FinalNorm = norm;             // честная последняя невязка
+                if (norm < 1e-7) break;
+                double[] xn = Gauss(J, rhs);
+                double alpha = 1; bool ok = false;
+                while (alpha > 1e-3)
                 {
                     var trial = new double[M];
                     for (int k = 0; k < M; k++) trial[k] = x[k] + alpha * (xn[k] - x[k]);
-                    if (MaxAbs(Residual(trial, gadd)) < norm) { x = trial; break; }
+                    if (MaxAbs(Residual(trial, gadd)) < norm) { x = trial; ok = true; break; }
                     alpha *= 0.5;
                 }
-                Iters = it;
-                FinalNorm = norm;
+                if (!ok) for (int k = 0; k < M; k++) x[k] += 1e-3 * (xn[k] - x[k]);  // не залипать
             }
             return x;
         }
