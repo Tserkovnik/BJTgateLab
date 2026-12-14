@@ -5,7 +5,7 @@ using System.IO;
 
 namespace BJTgateLab
 {
-    enum Kind { V, R, Q }                 // тип элемента
+    enum Kind { V, R, Q, P, D }        // P = PNP                 // тип элемента
 
     class Device                          // один элемент схемы
     {
@@ -59,9 +59,16 @@ namespace BJTgateLab
                         d.Value = double.Parse(t[4], CultureInfo.InvariantCulture);
                         break;
                     case "Q":
-                        d.Kind = Kind.Q;
+                    case "P":
+                        d.Kind = t[0].ToUpper() == "P" ? Kind.P : Kind.Q;
                         d.A = nl.Node(t[2]); d.B = nl.Node(t[3]); d.C = nl.Node(t[4]);
                         d.Value = double.Parse(t[5], CultureInfo.InvariantCulture);
+                        break;
+                    case "D":
+                        d.Kind = Kind.D;
+                        d.A = nl.Node(t[2]);           // анод
+                        d.B = nl.Node(t[3]);           // катод
+                        d.Value = t.Length > 4 ? double.Parse(t[4], CultureInfo.InvariantCulture) : 0;
                         break;
                     default:
                         throw new Exception("Неизвестный элемент: " + t[0]);
@@ -83,7 +90,7 @@ namespace BJTgateLab
             Console.WriteLine("Элементы:");
             foreach (var d in nl.Devices)
             {
-                string nodes = d.Kind == Kind.Q ? $"{d.A},{d.B},{d.C}" : $"{d.A},{d.B}";
+                string nodes = (d.Kind == Kind.Q || d.Kind == Kind.P) ? $"{d.A},{d.B},{d.C}" : $"{d.A},{d.B}";
                 Console.WriteLine($"  {d.Name} [{d.Kind}] узлы=({nodes}) значение={d.Value}");
             }
 

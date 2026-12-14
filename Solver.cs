@@ -9,6 +9,9 @@ namespace BJTgateLab
         public double FinalNorm;
 
         const double Is = 5.47e-12, Vt = 0.025, Gmin = 1e-8;
+        const double IsD = 5.47e-9, ND = 1.783;
+        const double VtD = 1.380649e-23 * (22 + 273.15) / 1.602176634e-19;   // ≈ 0.025434 В
+        
 
         readonly Netlist nl;
         readonly int N, M;                 // N узлов (с землёй), M неизвестных
@@ -67,6 +70,19 @@ namespace BJTgateLab
             return m;
         }
 
+        static double pnLimD(double v1, double v0, double vcrit, double vt, double nvt)
+        {
+            if (v0 < 0 && v1 > vcrit) return vcrit;
+            if (v0 >= 0 && v0 < vcrit && v1 > vcrit) return vcrit;
+            double dv = v1 - v0;
+            if (v1 > vcrit && Math.Abs(dv) > 2 * vt)
+            {
+                double arg = dv / nvt;
+                return arg + 1 < 0 ? vcrit : v0 + nvt * Math.Log(1 + arg);
+            }
+            return v1;
+        }
+
         // метод исключения Гаусса с выбором главного элемента
         static double[] Gauss(double[,] a, double[] b)
         {
@@ -99,16 +115,18 @@ namespace BJTgateLab
         // истинные токи Q (Эберс-Молл) в точке v
         void TrueBJT(Device d, double[] v, double gadd, out double Ic, out double Ib, out double Ie)
         {
+            double s = d.Kind == Kind.P ? -1 : 1;
             double aF = d.Value / (d.Value + 1);
             double bR = 0.1 * d.Value;
             double aR = Math.Max(0.5, bR / (bR + 1));
-            double vbe = Volt(v, d.B) - Volt(v, d.C), vbc = Volt(v, d.B) - Volt(v, d.A);
+            double vbe = s * (Volt(v, d.B) - Volt(v, d.C));
+            double vbc = s * (Volt(v, d.B) - Volt(v, d.A));
             double Ebe = Is * (Math.Exp(vbe / Vt) - 1);
             double Ebc = Is * (Math.Exp(vbc / Vt) - 1);
-            Ic = aF * Ebe - Ebc;
-            Ib = (1 - aF) * Ebe + (1 - aR) * Ebc;
-            Ie = -(Ic + Ib);
-            double sh = gadd * (Volt(v, d.A) - Volt(v, d.C));
+            Ic = s * (aF * Ebe - Ebc);
+            Ie = s * (aR * Ebc - Ebe);
+            Ib = -Ic - Ie;
+            double sh = gadd * (Volt(v, d.A) - Volt(v, d.C));   // шунт — физический, знак не меняем
             Ic += sh; Ie -= sh;
         }
 
@@ -132,6 +150,14 @@ namespace BJTgateLab
                     if (a >= 0) r[a] += v[m];
                     if (b >= 0) r[b] -= v[m];
                     r[m] += Volt(v, d.A) - Volt(v, d.B) - d.Value;
+                }
+                else if (d.Kind == Kind.D)
+                {
+                    double n = d.Value > 0 ? d.Value : ND;
+                    double vd = Volt(v, d.A) - Volt(v, d.B);
+                    double I = IsD * (Math.Exp(vd / (n * VtD)) - 1) + gadd * vd;
+                    if (a >= 0) r[a] += I;
+                    if (b >= 0) r[b] -= I;
                 }
                 else
                 {
@@ -161,14 +187,34 @@ namespace BJTgateLab
                     if (b >= 0) { J[b, m] -= 1; J[m, b] -= 1; }
                     rhs[m] += d.Value;
                 }
+                else if (d.Kind == Kind.D)
+                {
+                    double n = d.Value > 0 ? d.Value : ND;
+                    double nVt = n * VtD;
+                    double vcritD = nVt * Math.Log(VtD / (IsD * Math.Sqrt(2)));   // ≈ 0.680 В
+                    double vd = Volt(v, d.A) - Volt(v, d.B);
+                    if (!prev.ContainsKey(i)) prev[i] = new double[] { vd, 0 };
+                    vd = pnLimD(vd, prev[i][0], vcritD, VtD, nVt);
+                    prev[i][0] = vd;
+                    double I = IsD * (Math.Exp(vd / nVt) - 1);
+                    double G = Math.Max((I + IsD) / nVt, Gmin);
+                    g2(J, a, b, G);
+                    g2(J, a, b, gadd);              // шунт как в моде
+                    double Ieq = I - G * vd;
+                    if (a >= 0) rhs[a] -= Ieq;
+                    if (b >= 0) rhs[b] += Ieq;
+                }
                 else
                 {
                     int c = idx(d.A), bb = idx(d.B), e = idx(d.C);
+                    double s = d.Kind == Kind.P ? -1 : 1;
                     double aF = d.Value / (d.Value + 1);
                     double bR = 0.1 * d.Value;
                     double aR = Math.Max(0.5, bR / (bR + 1));
-                    double vbe = Volt(v, d.B) - Volt(v, d.C), vbc = Volt(v, d.B) - Volt(v, d.A);
 
+                    // «зеркальные» напряжения: для экспоненты и pnLim всегда >0 при прямом смещении
+                    double vbe = s * (Volt(v, d.B) - Volt(v, d.C));
+                    double vbc = s * (Volt(v, d.B) - Volt(v, d.A));
                     if (!prev.ContainsKey(i)) prev[i] = new double[] { vbe, vbc };
                     vbe = pnLim(vbe, prev[i][0], vcrit);
                     vbc = pnLim(vbc, prev[i][1], vcrit);
@@ -176,22 +222,23 @@ namespace BJTgateLab
 
                     double Ebe = Is * (Math.Exp(vbe / Vt) - 1);
                     double Ebc = Is * (Math.Exp(vbc / Vt) - 1);
-                    double Ic = aF * Ebe - Ebc;
-                    double Ib = (1 - aF) * Ebe + (1 - aR) * Ebc;
-                    double Ie = -(Ic + Ib);
+                    double Ic = s * (aF * Ebe - Ebc);
+                    double Ie = s * (aR * Ebc - Ebe);
+                    double Ib = -Ic - Ie;
+
                     double Gee = Math.Max((Ebe + Is) / Vt, Gmin);
                     double Gcc = Math.Max((Ebc + Is) / Vt, Gmin);
                     double Gce = -Gee * aF, Gec = -Gcc * aR;
-
                     g2(J, bb, e, Gee);
                     g2(J, c, bb, Gcc);
                     cross(J, bb, c, e, Gce);
                     cross(J, bb, e, c, Gec);
                     g2(J, c, e, gadd);
-                    
-                    if (bb >= 0) rhs[bb] -= Ib - (Gcc + Gec) * vbc - (Gee + Gce) * vbe;
-                    if (c >= 0) rhs[c] -= Ic + Gcc * vbc + Gce * vbe;
-                    if (e >= 0) rhs[e] -= Ie + Gee * vbe + Gec * vbc;
+
+                    double vbeA = s * vbe, vbcA = s * vbc;   // обратно в настоящие знаки — матрица-то знак-независима
+                    if (bb >= 0) rhs[bb] -= Ib - (Gcc + Gec) * vbcA - (Gee + Gce) * vbeA;
+                    if (c >= 0) rhs[c] -= Ic + Gcc * vbcA + Gce * vbeA;
+                    if (e >= 0) rhs[e] -= Ie + Gee * vbeA + Gec * vbcA;
                 }
             }
             for (int i = 0; i < N - 1; i++) J[i, i] += Gmin;
