@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("BJTgateLab")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+ab6af34a6f5334965438ecb41c60b0daad8775b9")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5c0196bc0a81ae2fdecb24c5a17f5d17956afdc3")]
 [assembly: System.Reflection.AssemblyProductAttribute("BJTgateLab")]
 [assembly: System.Reflection.AssemblyTitleAttribute("BJTgateLab")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

@@ -18,6 +18,31 @@ namespace BJTgateLab
         readonly int[] branch;             // доп. неизвестная (ток) для каждого V
         readonly Dictionary<int, double[]> prev = new Dictionary<int, double[]>(); // [vbe,vbc] на Q
 
+
+        public const double Gadd = 1e-6;                 // чтобы не разъезжалось с вызовами снаружи
+        public double[] Solve() => Solve(new double[M]);
+        public double[] StartAllAt(double v) { var s = new double[M]; for (int i = 0; i < N - 1; i++) s[i] = v; return s; }
+        public int BranchOf(int i) => branch[i];
+
+        public void Currents(int i, double[] v, double gadd, out double Ic, out double Ib, out double Ie)
+        {
+            var d = nl.Devices[i];
+            if (d.Kind == Kind.Q || d.Kind == Kind.P) { TrueBJT(d, v, gadd, out Ic, out Ib, out Ie); return; }
+            if (d.Kind == Kind.D)
+            {
+                double n = d.Value > 0 ? d.Value : ND;
+                double vd = Volt(v, d.A) - Volt(v, d.B);
+                double I = IsD * (Math.Exp(vd / (n * VtD)) - 1) + gadd * vd;
+                Ic = I; Ib = 0; Ie = -I; return;
+            }
+            if (d.Kind == Kind.R)
+            {
+                double I = (Volt(v, d.A) - Volt(v, d.B)) / d.Value;
+                Ic = I; Ib = 0; Ie = -I; return;
+            }
+            Ic = 0; Ib = 0; Ie = 0;
+        }
+
         public Solver(Netlist nl)
         {
             this.nl = nl;
@@ -168,6 +193,8 @@ namespace BJTgateLab
                     if (e >= 0) r[e] += Ie;
                 }
             }
+            for (int i = 0; i < N - 1; i++)
+                r[i] += Gmin * Volt(v, i + 1);   // утечка узла i+1 на землю
             return r;
         }
 
@@ -244,12 +271,12 @@ namespace BJTgateLab
             for (int i = 0; i < N - 1; i++) J[i, i] += Gmin;
         }
 
-        public double[] Solve()
+        public double[] Solve(double[] start)
         {
-            var x = new double[M];
+            var x = (double[])start.Clone();
             for (int it = 0; it < 500; it++)
             {
-                const double gadd = 1e-6;                 // всегда маленький; 1e-3 ломал физику
+                double gadd = Gadd;
                 var J = new double[M, M];
                 var rhs = new double[M];
                 Stamp(x, gadd, J, rhs);

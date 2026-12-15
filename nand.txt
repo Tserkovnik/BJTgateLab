@@ -1,4 +1,8 @@
 # XNOR
+IN VA 5 0
+IN VB 5 0
+OUT OUT
+
 V VCC VCC 0 5
 V VA A 0 5
 V VB B 0 0
